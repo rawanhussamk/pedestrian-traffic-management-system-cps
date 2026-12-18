@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Pedestrian Traffic Control Dashboard</title>
+<meta name="claude:search" content="A simulated control-room dashboard for an Arduino Uno pedestrian traffic light system. Press the crossing button and IR sensors and watch the lights, state machine, pins and serial monitor respond. Also lists the hardware and system layers.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<style>
+:root{--bg:#e9edf2;--card:#fff;--ink:#162033;--mute:#5d6a80;--line:#d3dae5;--acc:#2563c9;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0);color-scheme:light}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#121a29;--card:#1b2538;--ink:#e8edf6;--mute:#98a5bd;--line:#2d3a53;--acc:#6ea8ff;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#121a29;--card:#1b2538;--ink:#e8edf6;--mute:#98a5bd;--line:#2d3a53;--acc:#6ea8ff;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,sans-serif}
+main{max-width:1200px;margin:auto;padding:16px;display:grid;grid-template-columns:repeat(12,1fr);gap:12px}
+header{grid-column:1/-1;display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;align-items:center}
+h1{font-size:22px;margin:0}h2{font-size:14px;margin:0 0 10px}
+section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;min-width:0}
+.a{grid-column:span 8}.b{grid-column:span 4}.c{grid-column:span 6}.f{grid-column:1/-1}
+@media(max-width:820px){.a,.b,.c{grid-column:1/-1}}
+button,select{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:7px;padding:8px 12px;cursor:pointer}
+button:hover{border-color:var(--acc)}:focus-visible{outline:2px solid var(--acc)}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+svg{width:100%;height:auto;display:block}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:10px}.stats div{border-bottom:1px solid var(--line);padding-bottom:6px}
+.stats span{color:var(--mute);display:block}.stats b{font-size:24px;font-variant-numeric:tabular-nums}
+.bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden;margin:12px 0 6px}.bar i{display:block;height:100%;background:var(--acc)}
+.fsm{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
+.st{border:2px solid var(--line);border-radius:8px;padding:10px 4px;text-align:center;font-weight:700;font-size:12px;overflow-wrap:anywhere}
+.st.on{border-color:var(--c);background:var(--c);color:#111a2b}
+.wrap{overflow-x:auto}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:5px 8px 5px 0;border-bottom:1px solid var(--line)}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--line);margin-right:6px}
+pre{margin:0;height:230px;overflow:auto;background:#0d1422;color:#8fe3a8;padding:10px;border-radius:7px;white-space:pre-wrap;font-size:12px}
+.layers div{border:1px solid var(--line);border-left:5px solid var(--acc);border-radius:7px;padding:8px 10px;margin-bottom:8px}
+</style></head><body><main>
+<header><div><h1>Pedestrian Traffic Management System</h1><span>Arduino Uno R3 simulation dashboard</span></div>
+<div class="row" style="margin:0"><label>Speed <select id="spd"><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option></select></label><button id="reset">Reset system</button></div></header>
+
+<section class="a"><h2>Live intersection</h2>
+<svg viewBox="0 0 640 300" role="img" aria-label="Road with car and pedestrian lights">
+<rect y="80" width="640" height="150" fill="#3a4152"/>
+<path d="M0 155H250M390 155H640" stroke="#ffd23f" stroke-width="4" stroke-dasharray="26 18"/>
+<g fill="#eef1f6"><path d="M270 84h100v14H270zM270 110h100v14H270zM270 136h100v14H270zM270 162h100v14H270zM270 188h100v14H270zM270 214h100v12H270z"/></g>
+<g id="car"><rect width="80" height="40" rx="10" fill="#4f9cf5"/><rect x="48" y="6" width="18" height="28" rx="4" fill="#cfe4ff"/></g>
+<g transform="translate(200,4)"><rect width="34" height="74" rx="8" fill="#0d1422"/><circle id="L2" cx="17" cy="15" r="9"/><circle id="L3" cx="17" cy="37" r="9"/><circle id="L4" cx="17" cy="59" r="9"/></g>
+<g transform="translate(410,240)"><rect width="34" height="56" rx="8" fill="#0d1422"/><circle id="L5" cx="17" cy="16" r="10"/><circle id="L6" cx="17" cy="40" r="10"/></g>
+<g id="peds"></g><g id="walker"></g>
+<text id="alert" x="520" y="40" text-anchor="middle" font-size="18" font-weight="700" fill="#e5484d"></text>
+</svg>
+<div class="row"><button id="btn">Press crossing button (D7)</button><button id="in">Trigger entry sensor (D8)</button><button id="out">Trigger exit sensor (D9)</button></div>
+<div class="row"><button data-s="n">Demo: normal crossing</button><button data-s="t">Demo: slow pedestrian</button><button data-s="e">Demo: emergency</button></div></section>
+
+<section class="b"><h2>System status</h2><div class="stats">
+<div><span>State</span><b id="sname" style="font-size:18px"></b></div><div><span>Time in state</span><b id="time"></b></div>
+<div><span>Pedestrians inside</span><b id="count"></b></div><div><span>Crossings done</span><b id="done"></b></div>
+<div><span>Requests</span><b id="req"></b></div><div><span>Safety alerts</span><b id="alerts"></b></div></div>
+<div class="bar"><i id="prog"></i></div><div id="next"></div></section>
+
+<section class="f"><h2>Finite state machine</h2><div class="fsm" id="fsm"></div><p id="rule" style="margin:10px 0 0"></p></section>
+
+<section class="c"><h2>Hardware and pin monitor</h2><div class="wrap"><table id="pins"></table></div>
+<p style="color:var(--mute);margin-bottom:0">Also used: two breadboards, five LED series resistors, jumper wires, USB cable. LEDs share a common ground; sensors use 5V and GND.</p></section>
+<section class="c"><h2>Serial monitor (9600 baud)</h2><pre id="log" aria-live="polite"></pre></section>
+
+<section class="c layers"><h2>System architecture</h2>
+<div><b>Input layer</b><br>Pushbutton, IR entry sensor, IR exit sensor</div>
+<div><b>Processing layer (Arduino Uno R3)</b><br>Input reading, FSM logic, timer management</div>
+<div><b>Output layer</b><br>Car LEDs (red, yellow, green), pedestrian LEDs (red, green)</div></section>
+<section class="c"><h2>Timing and limits</h2><table>
+<tr><td>Warning</td><td>3 s</td></tr><tr><td>Minimum crossing</td><td>7 s</td></tr><tr><td>Maximum crossing before safety</td><td>15 s</td></tr><tr><td>Clearance</td><td>2 s</td></tr><tr><td>Emergency hold</td><td>5 s</td></tr><tr><td>Maximum pedestrian count</td><td>5</td></tr><tr><td>Sensor cooldown</td><td>300 ms</td></tr><tr><td>Button debounce</td><td>250 ms</td></tr></table></section>
+</main>
+<script>
+const $=i=>document.getElementById(i);
+const NAMES=['NORMAL','WARNING','CROSSING','CLEARANCE','SAFETY'],COL=['#3ddc84','#ffd23f','#ff6b6b','#ffa3a8','#ff9f1c'];
+const RULE=['Cars go. A button press moves to WARNING; an exit-sensor trigger moves to SAFETY.','Cars get yellow for 3 s, then CROSSING.','Pedestrians walk. After 7 s with count 0: CLEARANCE. After 15 s with count above 0: SAFETY.','All red for 2 s, then NORMAL.','All red. Emergency returns to NORMAL after 5 s; a crossing timeout waits for count 0.'];
+const LIT=[[4,5],[3,5],[2,6],[2,5],[2,5]];
+let S,q=[];
+function log(m){$('log').textContent+=`[${(S.now/1000).toFixed(1)}s] ${m}\n`;$('log').scrollTop=1e9}
+function reset(){S={s:0,now:1000,start:1000,n:0,ask:false,emg:false,green:false,pb:0,pi:0,po:0,done:0,req:0,al:0,hit:{},cx:0};q=[];$('log').textContent='';log('Pedestrian Traffic System Started');log('NORMAL')}
+function go(s,m){S.s=s;S.start=S.now;log(m)}
+function press(){S.hit[7]=S.now;if(S.now-S.pb<250)return;S.pb=S.now;if(S.s==0){S.ask=true;S.req++;log('Pedestrian crossing requested')}}
+function entry(){S.hit[8]=S.now;if(S.now-S.pi<300)return;S.pi=S.now;if(S.n<5){S.n++;log('Pedestrian entered. Count: '+S.n)}}
+function exit(){S.hit[9]=S.now;if(S.now-S.po<300)return;S.po=S.now;if(S.s==0)S.emg=true;if(S.n>0){S.n--;log('Pedestrian left. Count: '+S.n)}else log('Exit detected. Count is already zero')}
+function fsm(){const t=S.now-S.start;
+if(S.emg&&S.s==0){S.green=true;S.emg=false;S.al++;go(4,'EMERGENCY: Pedestrian detected during CAR GREEN!');return}
+if(S.s==0&&S.ask)go(1,'WARNING');
+else if(S.s==1&&t>=3000)go(2,'PEDESTRIAN CROSSING');
+else if(S.s==2){if(t>=15000&&S.n>0){S.green=false;S.al++;go(4,'SAFETY WARNING: Check pedestrian crossing!')}else if(t>=7000&&S.n==0)go(3,'CLEARANCE')}
+else if(S.s==3&&t>=2000){S.ask=S.green=false;S.done++;go(0,'NORMAL')}
+else if(S.s==4){if(S.green){if(t>=5000){S.ask=S.green=false;go(0,'Emergency period ended. Returning to NORMAL')}}else if(S.n==0)go(3,'CLEARANCE')}}
+const DEMO={n:[[0,press],[4,entry],[8,exit]],t:[[0,press],[4,entry],[20,exit]],e:[[0,exit]]};
+document.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{reset();q=DEMO[b.dataset.s].map(([s,f])=>[S.now+500+s*1000,f])});
+$('btn').onclick=press;$('in').onclick=entry;$('out').onclick=exit;$('reset').onclick=reset;
+const PINS=[[2,'Car red LED'],[3,'Car yellow LED'],[4,'Car green LED'],[5,'Pedestrian red LED'],[6,'Pedestrian green LED'],[7,'Pushbutton (pull-up)'],[8,'IR entry sensor'],[9,'IR exit sensor']];
+$('pins').innerHTML='<tr><th>Pin</th><th>Component</th><th>Signal</th></tr>'+PINS.map(p=>`<tr><td>D${p[0]}</td><td>${p[1]}</td><td><i class="dot" id="d${p[0]}"></i><span id="v${p[0]}"></span></td></tr>`).join('');
+$('fsm').innerHTML=NAMES.map((n,i)=>`<div class="st" style="--c:${COL[i]}">${n}</div>`).join('');
+const ON={2:'#ff4d55',3:'#ffd23f',4:'#3ddc84',5:'#ff4d55',6:'#3ddc84'};
+function person(x,y,ph,p,scare){
+const bob=p<1?-Math.abs(Math.cos(ph))*2.5:0,k=.95;
+const line=(d,c,w)=>`<path d="${d}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
+const leg=s=>{const u=p<1?Math.max(0,Math.sin(ph)*s):0;return line(`M${s*4} -28L${s*(5+u*2)} ${-15-u*5}L${s*5} ${-2-u*9}`,'#26324d',7)+line(`M${s*5} ${-2-u*9}l${s*3} 1`,'#10151f',6)};
+const arm=s=>{const a=p<1?Math.sin(ph)*-s:0,hx=s*(14-Math.abs(a)*2),hy=scare?-62:-28-a*6;return line(`M${s*9} -48L${s*14} ${-38-a*3}L${hx} ${hy}`,'#e8590c',5.5)+`<circle cx="${hx}" cy="${hy+2}" r="3" fill="#c98d6b"/>`};
+return `<g transform="translate(${x},${y}) scale(${k})"><ellipse rx="16" ry="5" fill="#000" opacity=".35"/>${leg(-1)}${leg(1)}<g transform="translate(0,${p<1?bob:0})">${arm(-1)}${arm(1)}<path d="M-10 -50Q0 -56 10 -50L8 -27H-8Z" fill="#ff7a1a"/><rect x="-6" y="-47" width="12" height="15" rx="4" fill="#31415f"/><rect x="-3" y="-57" width="6" height="6" fill="#c98d6b"/><circle cy="-62" r="8" fill="#3b2a20"/></g></g>`}
+function scene(t){
+const dt=Math.min(.5,(S.now-(S.last||S.now))/1000);S.last=S.now;S.w=S.w||[];S.gone=S.gone||[];
+const em=S.s==4&&S.green,ph=S.now/1000*Math.PI*3.2;let h='';
+while(S.w.length<S.n)S.w.push(0);
+while(S.w.length>S.n){const p=S.w.shift();if(!em)S.gone.push(p)}
+const rate=S.s==2?.2:S.s==4&&!em?.04:0;
+S.w=S.w.map(p=>Math.min(.55,p+rate*dt));S.gone=S.gone.map(p=>p+.4*dt).filter(p=>p<1);
+S.w.forEach((p,i)=>h+=person(292+(i%5)*16,282-p*215,ph+i,rate&&p<.55?0:1,false));
+S.gone.forEach((p,i)=>h+=person(345-i*18,282-p*215,ph,0,false));
+if(em){const scare=t>1&&t<2.2;
+const y=t<1?282-t*105:scare?177+Math.min(1,(t-1)*4)*22:199-Math.min(1,(t-2.2)/2.8)*132;
+const skid=Math.max(0,S.cx-20);
+if(t>.5)h=`<path d="M${Math.max(0,skid-110)} 104H${S.cx}M${Math.max(0,skid-110)} 132H${S.cx}" stroke="#10151f" stroke-width="5" opacity=".7"/>`+h;
+if(t<2.5&&Math.floor(t*6)%2==0)h+=`<rect width="640" height="300" fill="#e5484d" opacity=".18"/>`;
+h+=person(320,y,ph,scare||t>=5?1:0,scare);
+if(t>1.1&&t<3)h+=`<text x="120" y="60" font-size="22" font-weight="800" fill="#e5484d">Emergency braking!</text>`}
+$('walker').innerHTML=h}
+function draw(){const t=(S.now-S.start)/1000,lit=LIT[S.s];
+for(let p=2;p<10;p++){const out=p<7,on=out?lit.includes(p):S.now-S.hit[p]<400;
+$('v'+p).textContent=out?(on?'HIGH':'LOW'):(on?'LOW':'HIGH');$('d'+p).style.background=on?(ON[p]||'#4f9cf5'):'';if(out)$('L'+p).setAttribute('fill',on?ON[p]:'#384258')}
+[...$('fsm').children].forEach((e,i)=>e.classList.toggle('on',i==S.s));
+$('sname').textContent=NAMES[S.s];$('time').textContent=t.toFixed(1)+' s';$('rule').textContent=RULE[S.s];
+$('count').textContent=S.n;$('done').textContent=S.done;$('req').textContent=S.req;$('alerts').textContent=S.al;
+const max=[0,3,S.n?15:7,2,S.green?5:0][S.s];$('prog').style.width=max?Math.min(100,t/max*100)+'%':'0';
+$('next').textContent=max?Math.max(0,max-t).toFixed(1)+' s until next check':S.s==4?'Waiting for the crossing to clear':'Waiting for input';
+$('alert').textContent=S.s==4?'Safety alert':'';
+if(S.s==0||S.cx>160&&S.cx<700)S.cx+=6;if(S.cx>=700)S.cx=-90;else if(S.s!=0&&S.cx<=160)S.cx=Math.min(160,S.cx+6);
+if(S.s==4&&S.green){const u=Math.min(1,t/1.2);S.cx=-90+275*(1-(1-u)*(1-u))}
+$('car').setAttribute('transform',`translate(${S.cx},98)`);scene(t);
+}
+let last=performance.now();
+setInterval(()=>{const n=performance.now();S.now+=(n-last)*$('spd').value;last=n;
+while(q.length&&q[0][0]<=S.now)q.shift()[1]();fsm();draw()},60);
+reset();
+</script></body></html>
